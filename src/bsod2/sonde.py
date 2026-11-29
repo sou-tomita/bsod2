@@ -58,7 +58,7 @@ class Sonde:
 
     Parameters
     ----------
-    fpath : Path
+    fpath : str | Path
         path of raw file
     rm_descending : bool, optional
         True to remove descending records, by default False
@@ -79,7 +79,7 @@ class Sonde:
 
     """
 
-    fpath: Path
+    fpath: str | Path
     rm_descending: bool = False
     interp: str | None = None
     interp_pmin: float = 50.0
@@ -92,7 +92,6 @@ class Sonde:
     launch_time: datetime = field(init=False, repr=False)
     product_name: str = field(init=False, repr=False)
     df: pd.DataFrame = field(init=False, repr=False)
-    kwargs: dict | None = None
 
     def __post_init__(self) -> None:
 
@@ -111,7 +110,7 @@ class Sonde:
 
         # parse the header lines
         head_lines = raw_data.splitlines()[:6]
-        line1 = head_lines[0].split(",")
+        line1 = [v.strip() for v in head_lines[0].split(",")]
         product_name = line1[0]
         __sonde_no = line1[1]
         __launch_time = datetime.strptime(f"{line1[4]} {line1[5]}", "%Y/%m/%d %H:%M:%S")
@@ -148,10 +147,10 @@ class Sonde:
         # interpolate the data if specified.
         if self.interp == "p":
             df = interp_df(df, "p", self.interp_pmin, self.interp_pmax, self.interp_dp)
-            df = df.sort_values("Prs", ascending=False)
+            df = df.sort_values("Prs", ascending=False).reset_index(drop=True)
         elif self.interp == "z":
             df = interp_df(df, "z", self.interp_zmin, self.interp_zmax, self.interp_dz)
-            df = df.sort_values("Height")
+            df = df.sort_values("Height").reset_index(drop=True)
 
         return df
 
@@ -336,12 +335,12 @@ class Sonde:
 
         return len(self.df)
 
-    def save_df(self, fpath: Path, dropna: bool = True) -> None:
+    def save_df(self, fpath: str | Path, dropna: bool = True) -> None:
         """save as csv
 
         Parameters
         ----------
-        fpath : Path
+        fpath : str | Path
             file path the df saved
         dropna : bool, optional
             True to save DataFrame without NaN records, by default True.
@@ -365,15 +364,16 @@ class Sonde:
                 save_df = save_df.dropna(subset=value_cols, how="all")
         save_df.to_csv(fpath, index=False)
 
-    def plot_emagram(self, save_dir: Path) -> None:
+    def plot_emagram(self, save_dir: str | Path) -> None:
         """plot emagram
 
         Parameters
         ----------
-        save_dir : Path
+        save_dir : str | Path
             fig dir
         """
 
+        save_dir = Path(save_dir)
         save_dir.mkdir(parents=True, exist_ok=True)
         save_fpath = save_dir / Path(f"{self.sonde_no}.png")
         plot_tmp_emagram(
@@ -398,9 +398,11 @@ class Sonde:
             df = self.df.dropna(subset=["Prs"])
         else:
             df = self.df
-        df.loc[:, "Time"] = df["Time"].dt.strftime("%Y-%m-%d %H:%M:%S")
+        # format only the shown rows, on a copy so that self.df is unchanged.
+        df = df.head().copy()
+        df["Time"] = df["Time"].dt.strftime("%Y-%m-%d %H:%M:%S")
 
         return dedent(f"""
         sonde No={self.sonde_no}, launch time={self.launch_time}, product name={self.product_name}
-        {df.head().to_html(float_format="{:.2f}".format)}
+        {df.to_html(float_format="{:.2f}".format)}
         """).strip()

@@ -55,6 +55,13 @@ def test_missing_path(tmp_path):
         Sondeset(tmp_path / "not_exist.CSV")
 
 
+def test_lowercase_extension(sample_file, tmp_path):
+    (tmp_path / sample_file.name.replace(".CSV", ".csv")).write_bytes(sample_file.read_bytes())
+    (tmp_path / "F2024061806S1101771.txt").write_text("not a sonde file")
+    ss = Sondeset(tmp_path)
+    assert ss.sonde_no == ["1101771"]
+
+
 def test_empty_directory(tmp_path):
     with pytest.raises(FileNotFoundError, match="No sonde data files"):
         Sondeset(tmp_path, interp="z")

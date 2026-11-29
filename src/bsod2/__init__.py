@@ -3,4 +3,7 @@
 __version__ = "1.1.0"
 __author__ = "So Tomita"
 
+from .sonde import Sonde
 from .sondeset import Sondeset
+
+__all__ = ["Sonde", "Sondeset"]

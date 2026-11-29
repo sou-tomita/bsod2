@@ -25,7 +25,8 @@ class Sondeset:
     ----------
     fpath : str | Path | list[str | Path]
         path, or list of paths, to raw files (``F*S*.CSV``) or directories
-        containing them. Each file is loaded only once.
+        containing them (the extension is case-insensitive). Each file is
+        loaded only once.
     rm_descending : bool, optional
         True to remove descending records, by default False
     interp : str | None, optional
@@ -58,7 +59,6 @@ class Sondeset:
     launch_time: list[datetime] = field(init=False, repr=False)
     sonde: list[Sonde] = field(init=False, repr=False)
     _ds: xr.Dataset = field(init=False, repr=False)
-    kwargs: dict | None = None
 
     def __post_init__(self) -> None:
 
@@ -80,7 +80,9 @@ class Sondeset:
         raw_fpath_list = []
         for f in fpath_list:
             if f.is_dir():
-                raw_fpath_list += sorted(f.glob("F*S*.CSV"))
+                raw_fpath_list += sorted(
+                    p for p in f.glob("F*S*.*") if p.suffix.lower() == ".csv"
+                )
             elif f.exists():
                 raw_fpath_list.append(f)
             else:
@@ -110,15 +112,14 @@ class Sondeset:
             sondes.append(
                 Sonde(
                     f,
-                    self.rm_descending,
-                    self.interp,
-                    self.interp_pmin,
-                    self.interp_pmax,
-                    self.interp_dp,
-                    self.interp_zmin,
-                    self.interp_zmax,
-                    self.interp_dz,
-                    self.kwargs,
+                    rm_descending=self.rm_descending,
+                    interp=self.interp,
+                    interp_pmin=self.interp_pmin,
+                    interp_pmax=self.interp_pmax,
+                    interp_dp=self.interp_dp,
+                    interp_zmin=self.interp_zmin,
+                    interp_zmax=self.interp_zmax,
+                    interp_dz=self.interp_dz,
                 )
             )
 

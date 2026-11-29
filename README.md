@@ -69,7 +69,7 @@ print(ss)
 >>> N=1, sonde_no=["1101771"]
 ```
 
-If a directory path is given, all sonde data files (`F*S*.CSV`) in that directory are loaded.
+If a directory path is given, all sonde data files (`F*S*.CSV`, the extension is case-insensitive) in that directory are loaded.
 ```
 ss = Sondeset(Path("Seisuimaru2407/raw_data"))
 print(ss)
@@ -79,7 +79,7 @@ print(ss)
 Individual profiles can be accessed by index, by sonde number, or by slice (a list of profiles is returned).
 ```
 print(ss[0])
->>> Sonde(sonde_no=1101771, launch_time=2024-06-18 06:01:42, product_name=iMS-100 , num_records=4174)
+>>> Sonde(sonde_no=1101771, launch_time=2024-06-18 06:01:42, product_name=iMS-100, num_records=4174)
 ```
 
 #### Accessors for individual data items

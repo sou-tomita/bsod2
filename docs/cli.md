@@ -9,7 +9,7 @@ $ bsod2 ./sample/Seisuimaru2407/raw_data ./output
 
 | Argument | Description |
 |----------|-------------|
-| `input` | Path to the input radiosonde data file or directory. If a directory is given, all `F*S*.CSV` files in it are processed. |
+| `input` | Path to the input radiosonde data file or directory. If a directory is given, all `F*S*.CSV` files in it are processed (the extension is case-insensitive). |
 | `output` | Path to the output directory. It is created if it does not exist. |
 | `--interp {p,z}` | If specified, interpolate along pressure (`p`) or height (`z`) with the default axis settings. |
 
