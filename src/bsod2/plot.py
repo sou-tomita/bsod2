@@ -20,8 +20,14 @@ def plot_tmp_emagram(
     **kwargs,
 ) -> None:
 
-    if not save_fpath.exists():
-        save_fpath.parent.mkdir(parents=True, exist_ok=True)
+    save_fpath.parent.mkdir(parents=True, exist_ok=True)
+
+    # strip units before plotting to avoid unit conversion warnings.
+    p = np.asarray(p.to("hPa").m, dtype=float)
+    t = np.asarray(t.to("degC").m, dtype=float)
+    td = np.asarray(td.to("degC").m, dtype=float)
+    u = np.asarray(u.to("kt").m, dtype=float)
+    v = np.asarray(v.to("kt").m, dtype=float)
 
     fig = plt.figure(figsize=(9, 12))
     ax = fig.add_subplot(1, 1, 1)
@@ -55,9 +61,8 @@ def plot_tmp_emagram(
     ax.barbs(
         np.full((p.shape[0]), 37)[::SKIP],
         p[::SKIP],
-        u.to("kt")[::SKIP],
-        v.to("kt")[::SKIP],
-        p[::SKIP],
+        u[::SKIP],
+        v[::SKIP],
         length=6,
         barb_increments={"half": 5, "full": 10, "flag": 50},
         color="k",
@@ -69,12 +74,12 @@ def plot_tmp_emagram(
     for i in range(t0s.shape[0]):
         t0 = t0s[i]
         dry_l = mpcalc.dry_lapse(plev, t0, 1000 * units.hPa).to("degC")
-        ax.plot(dry_l, plev, c="brown", linewidth="0.7")
+        ax.plot(dry_l.m, plev.m, c="brown", linewidth="0.7")
         label_i = np.abs(dry_l - -88 * units("degC")).argmin()
         if plev[label_i] > 100.0 * units.hPa:
             ax.text(
-                dry_l[label_i],
-                plev[label_i],
+                dry_l[label_i].m,
+                plev[label_i].m,
                 f"{int(t0.m)}",
                 fontsize=7,
                 color="brown",
@@ -82,8 +87,8 @@ def plot_tmp_emagram(
         else:
             label_i = np.abs(plev - 102 * units.hPa).argmin()
             ax.text(
-                dry_l[label_i],
-                plev[label_i],
+                dry_l[label_i].m,
+                plev[label_i].m,
                 f"{int(t0.m)}",
                 fontsize=7,
                 color="brown",
@@ -97,7 +102,7 @@ def plot_tmp_emagram(
         moist_l = cast(Quantity, mpcalc.moist_lapse(plev, t0, 1000 * units.hPa)).to(
             "degC"
         )
-        ax.plot(moist_l, plev, c="purple", linewidth="0.7")
+        ax.plot(moist_l.m, plev.m, c="purple", linewidth="0.7")
 
     # plot the saturation mixing ratio lines
     for sat_mixr in [

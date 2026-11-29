@@ -4,46 +4,82 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import io
 import metpy.calc as mpcalc
+import numpy as np
 from metpy.units import units
 from pathlib import Path
 import pandas as pd
 import pint
-import warnings
 from textwrap import dedent
 
-from .qc import get_qc_df, interp_df
+from .qc import cast_fields, get_qc_df, interp_df
 from .plot import plot_tmp_emagram
+
+
+INTERP_AXES = ("p", "z")
+
+
+def validate_interp_args(
+    interp: str | None,
+    pmin: float,
+    pmax: float,
+    dp: float,
+    zmin: float,
+    zmax: float,
+    dz: float,
+) -> None:
+    """check the interpolation arguments
+
+    Raises
+    ------
+    ValueError
+        if ``interp`` is not None, "p" or "z", or the selected axis is invalid
+    """
+
+    if interp is None:
+        return
+    if interp not in INTERP_AXES:
+        raise ValueError(f"interp must be None, 'p' or 'z', got {interp!r}.")
+
+    vmin, vmax, step = (pmin, pmax, dp) if interp == "p" else (zmin, zmax, dz)
+    if step <= 0:
+        raise ValueError(f"step of the interpolated {interp} axis must be positive.")
+    if vmin >= vmax:
+        raise ValueError(
+            f"minimum of the interpolated {interp} axis must be smaller than the maximum."
+        )
 
 
 @dataclass(frozen=True)
 class Sonde:
     """
-    Sonde Class
+    Single radiosonde profile.
+
+    Read one raw sonde file and apply quality control.
 
     Parameters
     ----------
-    fpath : Path
+    fpath : str | Path
         path of raw file
-    rm_descending : bool, optimal
+    rm_descending : bool, optional
         True to remove descending records, by default False
-    interp : str | None, optimal
+    interp : str | None, optional
         name of interpolation axis. if None, interpolation is not performed, by default None
-    interp_pmin : float, optimal
+    interp_pmin : float, optional
         minimum value of interpolated pressure axis, by default 50.0
-    interp_pmax : float, optimal
+    interp_pmax : float, optional
         maximum value of interpolated pressure axis, by default 1100.0
-    interp_dp : float, optimal
+    interp_dp : float, optional
         step value of interpolated pressure axis, by default 1.0
-    interp_zmin : float, optimal
+    interp_zmin : float, optional
         minimum value of interpolated z axis, by default 0.0
-    interp_zmax : float, optimal
+    interp_zmax : float, optional
         maximum value of interpolated z axis, by default 20000.0
-    interp_dz : float, optimal
+    interp_dz : float, optional
         step value of interpolated z axis, by default 10.0
 
     """
 
-    fpath: Path
+    fpath: str | Path
     rm_descending: bool = False
     interp: str | None = None
     interp_pmin: float = 50.0
@@ -56,16 +92,25 @@ class Sonde:
     launch_time: datetime = field(init=False, repr=False)
     product_name: str = field(init=False, repr=False)
     df: pd.DataFrame = field(init=False, repr=False)
-    kwargs: dict | None = None
 
     def __post_init__(self) -> None:
+
+        validate_interp_args(
+            self.interp,
+            self.interp_pmin,
+            self.interp_pmax,
+            self.interp_dp,
+            self.interp_zmin,
+            self.interp_zmax,
+            self.interp_dz,
+        )
 
         with open(self.fpath, "r") as f:
             raw_data = f.read()
 
         # parse the header lines
         head_lines = raw_data.splitlines()[:6]
-        line1 = head_lines[0].split(",")
+        line1 = [v.strip() for v in head_lines[0].split(",")]
         product_name = line1[0]
         __sonde_no = line1[1]
         __launch_time = datetime.strptime(f"{line1[4]} {line1[5]}", "%Y/%m/%d %H:%M:%S")
@@ -88,14 +133,18 @@ class Sonde:
         if ",V,Press0," not in raw_data:
             raw_data = raw_data.replace(",,,Press0,", ",V,Press0,")
 
-        # read the raw data into a DataFrame.
-        df = pd.read_csv(io.StringIO(raw_data), skiprows=6, low_memory=False)
+        # Preserve identifiers and hexadecimal flags even when other records
+        # contain blanks. Header spacing varies between raw files.
+        columns = pd.read_csv(io.StringIO(raw_data), skiprows=6, nrows=0).columns
+        string_fields = {
+            c: str for c in columns if c.replace(" ", "") in {"SondeN", "FE"}
+        }
+        df = pd.read_csv(
+            io.StringIO(raw_data), skiprows=6, low_memory=False, dtype=string_fields
+        )
 
-        if len(df) == 0:
-            warnings.warn(f"No vertical records found in {self.fpath}.")
-            return df
-
-        # conduct QC.
+        # conduct QC. (a file without records gives an empty DataFrame with
+        # the same columns, so that it can be combined with the others.)
         df = get_qc_df(df, self.sonde_no, self.launch_time)
 
         # remove records with descending height.
@@ -105,10 +154,10 @@ class Sonde:
         # interpolate the data if specified.
         if self.interp == "p":
             df = interp_df(df, "p", self.interp_pmin, self.interp_pmax, self.interp_dp)
-            df = df.sort_values("Prs", ascending=False)
+            df = df.sort_values("Prs", ascending=False).reset_index(drop=True)
         elif self.interp == "z":
             df = interp_df(df, "z", self.interp_zmin, self.interp_zmax, self.interp_dz)
-            df = df.sort_values("Height")
+            df = df.sort_values("Height").reset_index(drop=True)
 
         return df
 
@@ -282,40 +331,52 @@ class Sonde:
             dew point temperature with units("degC")
         """
 
-        return mpcalc.dewpoint_from_relative_humidity(self.t, self.rh).to("degC")
+        # dew point is undefined for non-positive relative humidity.
+        rh = self.rh
+        rh = np.where(rh.m > 0, rh.m, np.nan) * rh.units
+        with np.errstate(divide="ignore", invalid="ignore"):
+            td = mpcalc.dewpoint_from_relative_humidity(self.t, rh)
+        return td.to("degC")
 
     def __len__(self) -> int:
 
         return len(self.df)
 
-    def save_df(self, fpath: Path, dropna: bool = True) -> None:
+    def _observed_df(self) -> pd.DataFrame:
+        """Keep records with observed values, excluding the interpolation axis."""
+
+        axis_col = {"p": "Prs", "z": "Height"}.get(self.interp)
+        value_cols = [
+            c for c in cast_fields if c in self.df.columns and c != axis_col
+        ]
+        return self.df.dropna(subset=value_cols, how="all") if value_cols else self.df
+
+    def save_df(self, fpath: str | Path, dropna: bool = True) -> None:
         """save as csv
 
         Parameters
         ----------
-        fpath : Path
+        fpath : str | Path
             file path the df saved
-        dropna : bool
-            True to save DataFrame without NaN records
+        dropna : bool, optional
+            True to save DataFrame without NaN records, by default True.
+            Records outside the observed range (interpolated data) and
+            records whose observed values are all NaN are removed.
         """
 
-        if self.interp == "p":
-            save_df = self.df.dropna(subset=["Height"])
-        elif self.interp == "z":
-            save_df = self.df.dropna(subset=["Prs"])
-        else:
-            save_df = self.df
+        save_df = self._observed_df() if dropna else self.df
         save_df.to_csv(fpath, index=False)
 
-    def plot_emagram(self, save_dir: Path) -> None:
+    def plot_emagram(self, save_dir: str | Path) -> None:
         """plot emagram
 
         Parameters
         ----------
-        save_dir : Path
+        save_dir : str | Path
             fig dir
         """
 
+        save_dir = Path(save_dir)
         save_dir.mkdir(parents=True, exist_ok=True)
         save_fpath = save_dir / Path(f"{self.sonde_no}.png")
         plot_tmp_emagram(
@@ -334,15 +395,12 @@ class Sonde:
 
     def _repr_html_(self):
 
-        if self.interp == "p":
-            df = self.df.dropna(subset=["Height"])
-        elif self.interp == "z":
-            df = self.df.dropna(subset=["Prs"])
-        else:
-            df = self.df
-        df.loc[:, "Time"] = df["Time"].dt.strftime("%Y-%m-%d %H:%M:%S")
+        df = self._observed_df() if self.interp is not None else self.df
+        # format only the shown rows, on a copy so that self.df is unchanged.
+        df = df.head().copy()
+        df["Time"] = df["Time"].dt.strftime("%Y-%m-%d %H:%M:%S")
 
         return dedent(f"""
         sonde No={self.sonde_no}, launch time={self.launch_time}, product name={self.product_name}
-        {df.head().to_html(float_format="{:.2f}".format)}
+        {df.to_html(float_format="{:.2f}".format)}
         """).strip()
