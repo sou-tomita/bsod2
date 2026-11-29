@@ -41,4 +41,7 @@ def main() -> None:
     )
 
     args = parser.parse_args()
-    args.func(args)
+    try:
+        args.func(args)
+    except FileNotFoundError as e:
+        parser.error(str(e))

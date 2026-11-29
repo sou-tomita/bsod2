@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bsod2"
-version = "1.0.0"
+dynamic = ["version"]
 description = "package for reading and plotting radiosonde data"
 authors = [{name = "So Tomita"}]
 readme = "README.md"
@@ -20,15 +20,38 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
+    "matplotlib>=3.5",
     "numpy>=1.23.5",
     "pandas>=2.0.0",
+    "pint>=0.17",
     "metpy>=1.7.1",
     "tqdm>=4.65.1",
     "xarray>=2023.6.0",
 ]
+
+[project.urls]
+Documentation = "https://sou-tomita.github.io/bsod2/"
+Repository = "https://github.com/sou-tomita/bsod2"
+
+[tool.setuptools.dynamic]
+version = {attr = "bsod2.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [project.scripts]
 bsod2 = "bsod2.cli:main"
+
+[dependency-groups]
+test = [
+    "pytest>=8",
+]
+docs = [
+    "mkdocs>=1.6",
+    "mkdocs-material>=9.5",
+    "mkdocstrings[python]>=0.26",
+    "mkdocs-jupyter>=0.25",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

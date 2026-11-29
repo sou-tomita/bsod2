@@ -4,41 +4,77 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import io
 import metpy.calc as mpcalc
+import numpy as np
 from metpy.units import units
 from pathlib import Path
 import pandas as pd
 import pint
-import warnings
 from textwrap import dedent
 
-from .qc import get_qc_df, interp_df
+from .qc import cast_fields, get_qc_df, interp_df
 from .plot import plot_tmp_emagram
+
+
+INTERP_AXES = ("p", "z")
+
+
+def validate_interp_args(
+    interp: str | None,
+    pmin: float,
+    pmax: float,
+    dp: float,
+    zmin: float,
+    zmax: float,
+    dz: float,
+) -> None:
+    """check the interpolation arguments
+
+    Raises
+    ------
+    ValueError
+        if ``interp`` is not None, "p" or "z", or the selected axis is invalid
+    """
+
+    if interp is None:
+        return
+    if interp not in INTERP_AXES:
+        raise ValueError(f"interp must be None, 'p' or 'z', got {interp!r}.")
+
+    vmin, vmax, step = (pmin, pmax, dp) if interp == "p" else (zmin, zmax, dz)
+    if step <= 0:
+        raise ValueError(f"step of the interpolated {interp} axis must be positive.")
+    if vmin >= vmax:
+        raise ValueError(
+            f"minimum of the interpolated {interp} axis must be smaller than the maximum."
+        )
 
 
 @dataclass(frozen=True)
 class Sonde:
     """
-    Sonde Class
+    Single radiosonde profile.
+
+    Read one raw sonde file and apply quality control.
 
     Parameters
     ----------
     fpath : Path
         path of raw file
-    rm_descending : bool, optimal
+    rm_descending : bool, optional
         True to remove descending records, by default False
-    interp : str | None, optimal
+    interp : str | None, optional
         name of interpolation axis. if None, interpolation is not performed, by default None
-    interp_pmin : float, optimal
+    interp_pmin : float, optional
         minimum value of interpolated pressure axis, by default 50.0
-    interp_pmax : float, optimal
+    interp_pmax : float, optional
         maximum value of interpolated pressure axis, by default 1100.0
-    interp_dp : float, optimal
+    interp_dp : float, optional
         step value of interpolated pressure axis, by default 1.0
-    interp_zmin : float, optimal
+    interp_zmin : float, optional
         minimum value of interpolated z axis, by default 0.0
-    interp_zmax : float, optimal
+    interp_zmax : float, optional
         maximum value of interpolated z axis, by default 20000.0
-    interp_dz : float, optimal
+    interp_dz : float, optional
         step value of interpolated z axis, by default 10.0
 
     """
@@ -59,6 +95,16 @@ class Sonde:
     kwargs: dict | None = None
 
     def __post_init__(self) -> None:
+
+        validate_interp_args(
+            self.interp,
+            self.interp_pmin,
+            self.interp_pmax,
+            self.interp_dp,
+            self.interp_zmin,
+            self.interp_zmax,
+            self.interp_dz,
+        )
 
         with open(self.fpath, "r") as f:
             raw_data = f.read()
@@ -91,11 +137,8 @@ class Sonde:
         # read the raw data into a DataFrame.
         df = pd.read_csv(io.StringIO(raw_data), skiprows=6, low_memory=False)
 
-        if len(df) == 0:
-            warnings.warn(f"No vertical records found in {self.fpath}.")
-            return df
-
-        # conduct QC.
+        # conduct QC. (a file without records gives an empty DataFrame with
+        # the same columns, so that it can be combined with the others.)
         df = get_qc_df(df, self.sonde_no, self.launch_time)
 
         # remove records with descending height.
@@ -282,7 +325,12 @@ class Sonde:
             dew point temperature with units("degC")
         """
 
-        return mpcalc.dewpoint_from_relative_humidity(self.t, self.rh).to("degC")
+        # dew point is undefined for non-positive relative humidity.
+        rh = self.rh
+        rh = np.where(rh.m > 0, rh.m, np.nan) * rh.units
+        with np.errstate(divide="ignore", invalid="ignore"):
+            td = mpcalc.dewpoint_from_relative_humidity(self.t, rh)
+        return td.to("degC")
 
     def __len__(self) -> int:
 
@@ -295,16 +343,26 @@ class Sonde:
         ----------
         fpath : Path
             file path the df saved
-        dropna : bool
-            True to save DataFrame without NaN records
+        dropna : bool, optional
+            True to save DataFrame without NaN records, by default True.
+            Records outside the observed range (interpolated data) and
+            records whose observed values are all NaN are removed.
         """
 
-        if self.interp == "p":
-            save_df = self.df.dropna(subset=["Height"])
-        elif self.interp == "z":
-            save_df = self.df.dropna(subset=["Prs"])
-        else:
-            save_df = self.df
+        save_df = self.df
+        if dropna:
+            if self.interp == "p":
+                save_df = save_df.dropna(subset=["Height"])
+            elif self.interp == "z":
+                save_df = save_df.dropna(subset=["Prs"])
+
+            # the interpolation axis column is never NaN, so it is excluded.
+            axis_col = {"p": "Prs", "z": "Height"}.get(self.interp)
+            value_cols = [
+                c for c in cast_fields if c in save_df.columns and c != axis_col
+            ]
+            if value_cols:
+                save_df = save_df.dropna(subset=value_cols, how="all")
         save_df.to_csv(fpath, index=False)
 
     def plot_emagram(self, save_dir: Path) -> None:

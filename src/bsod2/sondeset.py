@@ -1,44 +1,51 @@
 #! /usr/bin/env python3
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
+import html
 import numpy as np
 from pathlib import Path
 from tqdm import tqdm
+import warnings
 import xarray as xr
 
-from .sonde import Sonde
+from .sonde import Sonde, validate_interp_args
 
 
 @dataclass(frozen=True)
 class Sondeset:
     """
-    Sonde Class
+    Collection of radiosonde profiles.
+
+    Load one or more raw sonde files, apply quality control, and optionally
+    interpolate them onto a common pressure or height axis.
 
     Parameters
     ----------
-    fpath : Path | list[Path]
-        Path or list of Path to a raw file, or a directory.
-    rm_descending : bool, optimal
+    fpath : str | Path | list[str | Path]
+        path, or list of paths, to raw files (``F*S*.CSV``) or directories
+        containing them. Each file is loaded only once.
+    rm_descending : bool, optional
         True to remove descending records, by default False
-    interp : str | None, optimal
+    interp : str | None, optional
         name of interpolation axis. if None, interpolation is not performed, by default None
-    interp_pmin : float, optimal
+    interp_pmin : float, optional
         minimum value of interpolated pressure axis, by default 50.0
-    interp_pmax : float, optimal
+    interp_pmax : float, optional
         maximum value of interpolated pressure axis, by default 1100.0
-    interp_dp : float, optimal
+    interp_dp : float, optional
         step value of interpolated pressure axis, by default 1.0
-    interp_zmin : float, optimal
+    interp_zmin : float, optional
         minimum value of interpolated z axis, by default 0.0
-    interp_zmax : float, optimal
+    interp_zmax : float, optional
         maximum value of interpolated z axis, by default 20000.0
-    interp_dz : float, optimal
+    interp_dz : float, optional
         step value of interpolated z axis, by default 10.0
 
     """
 
-    fpath: Path | list[Path]
+    fpath: str | Path | list[str | Path]
     rm_descending: bool = False
     interp: str | None = None
     interp_pmin: float = 50.0
@@ -55,15 +62,44 @@ class Sondeset:
 
     def __post_init__(self) -> None:
 
-        if isinstance(self.fpath, Path):
-            fpath_list = [self.fpath]
+        validate_interp_args(
+            self.interp,
+            self.interp_pmin,
+            self.interp_pmax,
+            self.interp_dp,
+            self.interp_zmin,
+            self.interp_zmax,
+            self.interp_dz,
+        )
+
+        if isinstance(self.fpath, (str, Path)):
+            fpath_list = [Path(self.fpath)]
+        else:
+            fpath_list = [Path(f) for f in self.fpath]
 
         raw_fpath_list = []
         for f in fpath_list:
             if f.is_dir():
-                raw_fpath_list += list(f.glob("F*S*.CSV"))
-            else:
+                raw_fpath_list += sorted(f.glob("F*S*.CSV"))
+            elif f.exists():
                 raw_fpath_list.append(f)
+            else:
+                raise FileNotFoundError(f"No such file or directory: {f}")
+
+        # load each file only once even if it is given more than once.
+        unique_fpath_list = []
+        seen = set()
+        for f in raw_fpath_list:
+            key = f.resolve()
+            if key not in seen:
+                seen.add(key)
+                unique_fpath_list.append(f)
+        raw_fpath_list = unique_fpath_list
+
+        if len(raw_fpath_list) == 0:
+            raise FileNotFoundError(
+                f"No sonde data files (F*S*.CSV) found in {[str(f) for f in fpath_list]}."
+            )
 
         sondes = []
 
@@ -97,6 +133,13 @@ class Sondeset:
 
         object.__setattr__(self, "sonde_no", sonde_no)
 
+        duplicated = sorted({x for x in sonde_no if sonde_no.count(x) > 1})
+        if duplicated:
+            warnings.warn(
+                f"Sonde No. {duplicated} appear in more than one file. "
+                "Indexing by sonde No. returns the first one."
+            )
+
         # launch time
         launch_time = []
         for s in sondes:
@@ -105,35 +148,36 @@ class Sondeset:
         object.__setattr__(self, "launch_time", launch_time)
 
         # create interpolated xr.Dataset
-        arr_dict = {}
         if self.interp is not None:
+            # vertical axis of the interpolated data: "z" (Height) or "p" (Prs).
+            axis_name = self.interp
+            axis_col = "Height" if self.interp == "z" else "Prs"
+
+            data_vars = {}
             for old_name, new_name in {
-                "Time": "time",
-                "Tmp": "tmp",
                 "Prs": "p",
+                "Height": "z",
+                "Tmp": "tmp",
                 "WD": "wd",
                 "WS": "ws",
                 "Hum": "rh",
             }.items():
-                arr = []
+                if old_name == axis_col:
+                    continue
+                arr = np.array([s.df[old_name].values for s in self.sonde])
+                data_vars[new_name] = (("n", axis_name), arr)
 
-                for s in self.sonde:
-                    arr.append(s.df[old_name].values)
-                arr_dict[new_name] = np.array(arr)
+            data_vars["launch_time"] = ("n", self.launch_time)
+            data_vars["time"] = (
+                ("n", axis_name),
+                np.array([s.df["Time"].values for s in self.sonde]),
+            )
 
             ds = xr.Dataset(
-                data_vars={
-                    "p": (("n", "z"), arr_dict["p"]),
-                    "tmp": (("n", "z"), arr_dict["tmp"]),
-                    "wd": (("n", "z"), arr_dict["wd"]),
-                    "ws": (("n", "z"), arr_dict["ws"]),
-                    "rh": (("n", "z"), arr_dict["rh"]),
-                    "launch_time": ("n", self.launch_time),
-                    "time": (("n", "z"), arr_dict["time"]),
-                },
+                data_vars=data_vars,
                 coords={
                     "n": self.sonde_no,
-                    "z": self.sonde[0].df["Height"].values,
+                    axis_name: self.sonde[0].df[axis_col].values,
                 },
             )
 
@@ -141,48 +185,75 @@ class Sondeset:
 
     @property
     def ds(self) -> xr.Dataset:
+        """interpolated and combined dataset
 
-        if (self.interp is not None) and len(self) > 1:
-            return self._ds
-        else:
-            raise ValueError
+        Returns
+        -------
+        xr.Dataset
+            dataset with dimensions (n, z) or (n, p)
 
-    def __getitem__(self, key) -> Sonde:
+        Raises
+        ------
+        ValueError
+            if ``interp`` is None
+        """
 
-        if isinstance(key, int):
+        if self.interp is None:
+            raise ValueError(
+                "ds is available only when interp is 'p' or 'z'. "
+                "Create the Sondeset with interp='p' or interp='z'."
+            )
+        return self._ds
+
+    def __getitem__(self, key: int | str | slice) -> Sonde | list[Sonde]:
+        """get profiles by index, sonde No. or slice
+
+        Parameters
+        ----------
+        key : int | str | slice
+            index (int), sonde No. (str), or slice of indices
+
+        Returns
+        -------
+        Sonde | list[Sonde]
+            a Sonde for int or str, a list of Sonde for slice
+        """
+
+        if isinstance(key, (int, np.integer)) and not isinstance(key, bool):
             return self.sonde[key]
-        elif key in self.sonde_no:
-            return self.sonde[self.sonde_no.index(key)]
+        elif isinstance(key, slice):
+            return self.sonde[key]
+        elif isinstance(key, str):
+            if key in self.sonde_no:
+                return self.sonde[self.sonde_no.index(key)]
+            raise KeyError(f"Sonde No. {key!r} not found. Available: {self.sonde_no}")
         else:
-            raise KeyError
+            raise TypeError(
+                f"Sondeset indices must be int, str or slice, not {type(key).__name__}."
+            )
+
+    def __iter__(self) -> Iterator[Sonde]:
+
+        return iter(self.sonde)
 
     def __len__(self) -> int:
 
         return len(self.sonde)
 
+    def _interp_str(self) -> str:
+
+        if self.interp == "z":
+            return f"interp z: zmin={self.interp_zmin}, zmax={self.interp_zmax}, dz={self.interp_dz}"
+        elif self.interp == "p":
+            return f"interp p: pmin={self.interp_pmin}, pmax={self.interp_pmax}, dp={self.interp_dp}"
+        return ""
+
     def __str__(self) -> str:
 
-        if self.interp is None:
-            interp_str = ""
-        elif self.interp == "z":
-            interp_str = f"interp z: zmin={self.interp_zmin}, zmax={self.interp_zmax}, dz={self.interp_dz}"
-        elif self.interp == "p":
-            interp_str = f"interp p: pmin={self.interp_pmin}, pmax={self.interp_pmax}, dp={self.interp_dp}"
-
         nums = ", ".join(f'"{x}"' for x in self.sonde_no)
-        return f"""N={len(self)}, sonde_no=[{nums}]
-        {interp_str}"""
+        lines = [f"N={len(self)}, sonde_no=[{nums}]", self._interp_str()]
+        return "\n".join(line for line in lines if line)
 
-    def _repr_html_(self):
+    def _repr_html_(self) -> str:
 
-        if self.interp is None:
-            interp_str = ""
-        elif self.interp == "z":
-            interp_str = f"interp by z: zmin={self.interp_zmin}, zmax={self.interp_zmax}, dz={self.interp_dz}"
-        elif self.interp == "p":
-            interp_str = f"interp by p: pmin={self.interp_pmin}, pmax={self.interp_pmax}, dp={self.interp_dp}"
-
-        nums = ", ".join(f'"{x}"' for x in self.sonde_no)
-
-        return f"""N={len(self)}, sonde_no=[{nums}]
-                      {interp_str}"""
+        return "<br>".join(html.escape(line) for line in str(self).splitlines())
