@@ -146,6 +146,23 @@ def test_first_record_before_midnight_with_launch_after_midnight():
     ]
 
 
+@pytest.mark.parametrize("invalid", ["", "invalid"])
+def test_midnight_with_invalid_times(invalid):
+    raw = make_raw([
+        {"Time": invalid}, {"Time": "23:59:59"}, {"Time": invalid},
+        {"Time": "00:00:01"}, {"Time": "23:59:59"}, {"Time": invalid},
+        {"Time": "00:00:02"},
+    ])
+    times = get_qc_df(raw, SONDE_NO, LAUNCH_TIME)["Time"]
+    assert times.iloc[[0, 2, 5]].isna().all()
+    assert times.dropna().tolist() == [
+        pd.Timestamp("2024-06-18 23:59:59"),
+        pd.Timestamp("2024-06-19 00:00:01"),
+        pd.Timestamp("2024-06-19 23:59:59"),
+        pd.Timestamp("2024-06-20 00:00:02"),
+    ]
+
+
 def test_no_valid_records():
     with pytest.warns(UserWarning, match="No valid records"):
         df = get_qc_df(make_raw([{"ST": "6"}]), SONDE_NO, LAUNCH_TIME)
@@ -194,3 +211,25 @@ def test_interp_axis(vmin, vmax, step, expected):
 def test_interp_rejects_unknown_axis():
     with pytest.raises(ValueError):
         interp_df(pd.DataFrame(), "x", 0, 1, 1)
+
+
+@pytest.mark.parametrize("axis", ["z", "p"])
+@pytest.mark.parametrize("directions", [[350., 10., 20.], [10., 350., 340.]])
+def test_interp_wind_direction_across_north(axis, directions):
+    from bsod2.qc import cast_fields
+
+    df = pd.DataFrame({c: [1., 2., 3.] for c in cast_fields})
+    df["Time"] = pd.date_range("2024-06-18", periods=3, freq="s")
+    df["Height"] = [100., 200., 300.]
+    df["Prs"] = [900., 1000., 1100.]
+    df["WD"] = directions
+    df["WS"] = [10., 20., 30.]
+    col = "Height" if axis == "z" else "Prs"
+    start = df[col].iloc[0]
+    out = interp_df(df, axis, start - 50, start + 250, 50)
+    mid = out.loc[out[col] == start + 50].iloc[0]
+    assert (mid["WD"] + 180) % 360 - 180 == pytest.approx(0)
+    assert mid["WS"] == pytest.approx(15)
+    np.testing.assert_allclose(out.loc[out[col].isin(df[col]), "WD"], directions)
+    assert out.iloc[[0, -1]][["WD", "WS"]].isna().all().all()
+    assert out["WD"].dropna().between(0, 360, inclusive="left").all()

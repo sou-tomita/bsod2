@@ -133,8 +133,15 @@ class Sonde:
         if ",V,Press0," not in raw_data:
             raw_data = raw_data.replace(",,,Press0,", ",V,Press0,")
 
-        # read the raw data into a DataFrame.
-        df = pd.read_csv(io.StringIO(raw_data), skiprows=6, low_memory=False)
+        # Preserve identifiers and hexadecimal flags even when other records
+        # contain blanks. Header spacing varies between raw files.
+        columns = pd.read_csv(io.StringIO(raw_data), skiprows=6, nrows=0).columns
+        string_fields = {
+            c: str for c in columns if c.replace(" ", "") in {"SondeN", "FE"}
+        }
+        df = pd.read_csv(
+            io.StringIO(raw_data), skiprows=6, low_memory=False, dtype=string_fields
+        )
 
         # conduct QC. (a file without records gives an empty DataFrame with
         # the same columns, so that it can be combined with the others.)
@@ -335,6 +342,15 @@ class Sonde:
 
         return len(self.df)
 
+    def _observed_df(self) -> pd.DataFrame:
+        """Keep records with observed values, excluding the interpolation axis."""
+
+        axis_col = {"p": "Prs", "z": "Height"}.get(self.interp)
+        value_cols = [
+            c for c in cast_fields if c in self.df.columns and c != axis_col
+        ]
+        return self.df.dropna(subset=value_cols, how="all") if value_cols else self.df
+
     def save_df(self, fpath: str | Path, dropna: bool = True) -> None:
         """save as csv
 
@@ -348,20 +364,7 @@ class Sonde:
             records whose observed values are all NaN are removed.
         """
 
-        save_df = self.df
-        if dropna:
-            if self.interp == "p":
-                save_df = save_df.dropna(subset=["Height"])
-            elif self.interp == "z":
-                save_df = save_df.dropna(subset=["Prs"])
-
-            # the interpolation axis column is never NaN, so it is excluded.
-            axis_col = {"p": "Prs", "z": "Height"}.get(self.interp)
-            value_cols = [
-                c for c in cast_fields if c in save_df.columns and c != axis_col
-            ]
-            if value_cols:
-                save_df = save_df.dropna(subset=value_cols, how="all")
+        save_df = self._observed_df() if dropna else self.df
         save_df.to_csv(fpath, index=False)
 
     def plot_emagram(self, save_dir: str | Path) -> None:
@@ -392,12 +395,7 @@ class Sonde:
 
     def _repr_html_(self):
 
-        if self.interp == "p":
-            df = self.df.dropna(subset=["Height"])
-        elif self.interp == "z":
-            df = self.df.dropna(subset=["Prs"])
-        else:
-            df = self.df
+        df = self._observed_df() if self.interp is not None else self.df
         # format only the shown rows, on a copy so that self.df is unchanged.
         df = df.head().copy()
         df["Time"] = df["Time"].dt.strftime("%Y-%m-%d %H:%M:%S")

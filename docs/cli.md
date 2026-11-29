@@ -14,6 +14,9 @@ $ bsod2 ./sample/Seisuimaru2407/raw_data ./output
 | `--interp {p,z}` | If specified, interpolate along pressure (`p`) or height (`z`) with the default axis settings. |
 
 Each output file is named `<sonde_no>.csv`.
+If several input files share a sonde number, their output names include the
+launch time: `<sonde_no>_<YYYYMMDDTHHMMSS>.csv`. If these names also coincide,
+`_2`, `_3`, etc. are appended so that every profile is saved separately.
 
 For more information, run:
 

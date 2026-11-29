@@ -11,7 +11,7 @@
 
 BSoD2 (BalloonScope on Deck 2) is a command line interface and Python package for reading, processing, and plotting radiosonde data.
 
-Documentation: <https://sou-tomita.github.io/bsod2/>
+**Documentation:** [https://sou-tomita.github.io/bsod2/](https://sou-tomita.github.io/bsod2/)
 
 <p align="center">
 <img src="https://raw.githubusercontent.com/sou-tomita/bsod2/master/docs/images/emagram.png" alt="emagram" width="200"/>
@@ -32,6 +32,7 @@ Documentation: <https://sou-tomita.github.io/bsod2/>
     - [Altitude or pressure interpolation](#altitude-or-pressure-interpolation)
     - [Interpolated and combined `xarray.Dataset`](#interpolated-and-combined-xarraydataset)
     - [plot emagram](#plot-emagram)
+  - [3D trajectories on a map](#3d-trajectories-on-a-map)
   - [Sample data and scripts](#sample-data-and-scripts)
   - [License](#license)
 
@@ -165,6 +166,23 @@ When `interp="p"`, the vertical dimension is `p` and the interpolated height is 
 ```
 ss[0].plot_emagram(save_dir=Path("./"))
 ```
+
+### 3D trajectories on a map
+
+[![3D radiosonde flight trajectories over a terrain map](https://raw.githubusercontent.com/sou-tomita/bsod2/master/docs/images/trajectory_3d_map.png)](https://sou-tomita.github.io/bsod2/examples/interactive_profile_plotly/)
+
+Plot radiosonde flight trajectories above a terrain map with the
+[interactive Plotly notebook](sample/interactive_profile_plotly.ipynb).
+Rotate and zoom the 3D view, show or hide individual flights with the legend,
+and hover over a trajectory to inspect height, pressure, temperature, humidity,
+and wind speed. Dotted lines show the trajectories projected onto the ground.
+
+Set `RAW_DATA_DIRS` in the notebook and run the cells. Additional packages:
+`plotly` and `pillow`. Map and elevation tiles are downloaded when the notebook
+runs, and the figures can be saved together as an HTML file.
+
+Try the interactive plots in the
+[documentation](https://sou-tomita.github.io/bsod2/examples/interactive_profile_plotly/).
 
 ### Sample data and scripts
 [Sample data](https://github.com/sou-tomita/bsod2/tree/master/sample/Seisuimaru2407) was observed in Seisui-maru 2407 cruise

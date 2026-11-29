@@ -44,6 +44,28 @@ The figures are also saved as a standalone HTML file.
 Additional dependencies: numpy, plotly, pillow.
 See [Interactive profiles](interactive_profile_plotly.ipynb).
 
+## 3D trajectories on a map
+
+[![3D radiosonde flight trajectories over a terrain map](../images/trajectory_3d_map.png)](interactive_profile_plotly.ipynb)
+
+The [interactive Plotly notebook](interactive_profile_plotly.ipynb) also plots
+flight trajectories above a map draped over terrain. Drag to rotate the 3D
+view and scroll to zoom. Use the legend to show or hide flights, and hover over
+the lines to inspect height, pressure, temperature, relative humidity, and
+wind speed. Dotted lines show the trajectories projected onto the ground.
+
+To use your own observations:
+
+1. Open the notebook and set `RAW_DATA_DIRS` to your raw data directories or files.
+2. Optionally set `LAUNCH_START` and `LAUNCH_END` to select flights.
+3. Run the cells, including **3D with terrain**. `TILE_SOURCE` selects the map,
+   and `TERRAIN_EXAGGERATION` adjusts the terrain height.
+4. Set `HTML_PATH` to save all figures in one HTML file for viewing without Python.
+
+Additional dependencies: numpy, plotly, pillow. An internet connection is needed
+to download map and elevation tiles when generating the figure; the saved HTML
+loads Plotly.js from the internet.
+
 ## Time-z cross section
 
 ![time-z cross section of relative humidity](../images/vert_csec.png){ width="600" }

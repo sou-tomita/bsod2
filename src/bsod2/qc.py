@@ -105,7 +105,7 @@ def get_qc_df(
     # reciever error status(RE)
     re = numeric_condition_idx(df, "RE", [0, 4])
     # sonde No.(sondeN)
-    sonden = df["SondeN"].astype(str) == sonde_no
+    sonden = df["SondeN"].astype(str).str.strip() == sonde_no
     # GPS Flag(GF)
     gf = numeric_condition_idx(df, "GF", [4, 3, 2, 1])
     # number of the GPS satellite(N)
@@ -132,7 +132,8 @@ def get_qc_df(
             pd.to_datetime(df["Time"], format="%H:%M:%S", errors="coerce")
             - pd.Timestamp("1900-01-01")
         )
-        day_offset = (time_of_day.diff() < pd.Timedelta(0)).cumsum()
+        # Compare successive valid times while leaving invalid records as NaT.
+        day_offset = (time_of_day.ffill().diff() < pd.Timedelta(0)).cumsum()
         launch_time = pd.Timestamp(launch_time)
         first_tod = time_of_day.dropna()
         first_date = launch_time.normalize()
@@ -283,12 +284,19 @@ def interp_df(
             if np.sum(mask) < 3:
                 df_interp[field] = np.full((new_col.shape[0],), np.nan)
             else:
-                df_interp[field] = np.interp(
+                values = y[mask]
+                if field == "WD":
+                    # Interpolate across north along the shorter angular path.
+                    values = np.rad2deg(np.unwrap(np.deg2rad(values)))
+                interpolated = np.interp(
                     new_col,
                     x[mask],
-                    y[mask],
+                    values,
                     left=np.nan,
                     right=np.nan,
+                )
+                df_interp[field] = (
+                    interpolated % 360 if field == "WD" else interpolated
                 )
 
     return df_interp

@@ -30,6 +30,19 @@ The package provides the `bsod2.Sondeset` class, which
 
 The same quality control is available from the command line as the `bsod2` command.
 
+## 3D trajectories on a map
+
+[![3D radiosonde flight trajectories over a terrain map](images/trajectory_3d_map.png)](examples/interactive_profile_plotly.ipynb)
+
+Explore flight trajectories above a terrain map in the
+[interactive Plotly example](examples/interactive_profile_plotly.ipynb).
+Rotate and zoom the view, toggle individual flights in the legend, and hover
+over a trajectory to inspect its observations. Dotted lines show the ground
+projections of the trajectories.
+
+See [3D trajectories on a map](examples/index.md#3d-trajectories-on-a-map)
+for the notebook settings and additional dependencies.
+
 ## Where to go next
 
 - [Command line interface](cli.md): quality-control a directory of raw files in one command.

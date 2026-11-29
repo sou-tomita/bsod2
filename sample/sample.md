@@ -52,6 +52,19 @@ All the data are embedded in the figures, so they can be operated in an HTML pag
 
 See [interactive_profile_plotly.ipynb](interactive_profile_plotly.ipynb) for more details.
 
+### 3D trajectories on a map
+
+[![3D radiosonde flight trajectories over a terrain map](../docs/images/trajectory_3d_map.png)](interactive_profile_plotly.ipynb)
+
+The [Plotly notebook](interactive_profile_plotly.ipynb) also shows flight
+trajectories above a terrain map. Rotate and zoom the view, toggle flights
+with the legend, and hover over trajectories to inspect the observations.
+Dotted lines show their ground projections.
+
+Set `RAW_DATA_DIRS` to your input files or directories and run the notebook,
+including **3D with terrain**. Additional dependencies: numpy, plotly, pillow.
+Map and elevation tiles are downloaded when generating the figure.
+
 
 ### time-z cross section plot
 <p align="center">

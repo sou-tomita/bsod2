@@ -104,3 +104,48 @@ def test_plot_emagram(sample_file, tmp_path, interp):
 def test_plot_emagram_accepts_str(sonde, tmp_path):
     sonde.plot_emagram(str(tmp_path / "fig"))
     assert (tmp_path / "fig" / "1101771.png").exists()
+
+
+@pytest.mark.parametrize("fe_column", ["FE", "  FE"])
+def test_blank_fe_does_not_invalidate_other_records(write_raw_sonde, fe_column):
+    path = write_raw_sonde([{}, {"FE": ""}, {"FE": "0100"}, {}])
+    # Both padded and unpadded headers occur in raw files.
+    path.write_text(path.read_text().replace(",FE,", f",{fe_column},"))
+    df = Sonde(path).df
+    assert len(df) == 4
+    assert df.loc[[0, 3], ["Prs", "Tmp", "Hum"]].notna().all().all()
+    assert df.loc[1, ["Prs", "Tmp", "Hum"]].isna().all()
+    assert pd.isna(df.loc[2, "Tmp"])
+    assert df.loc[2, ["Prs", "Hum"]].notna().all()
+    assert pd.api.types.is_numeric_dtype(df["DCnt"])
+
+
+@pytest.mark.parametrize("sonde_no", ["1101771", "0101771"])
+def test_blank_sonde_number_does_not_remove_other_records(write_raw_sonde, sonde_no):
+    path = write_raw_sonde(
+        [{"SondeN": f" {sonde_no} "}, {"SondeN": ""}, {}], sonde_no=sonde_no
+    )
+    df = Sonde(path).df
+    assert len(df) == 2
+    assert df[["Prs", "Tmp", "Hum"]].notna().all().all()
+
+
+@pytest.mark.parametrize("pressure_errors", [["1"] * 5, ["1", "0", "0", "0", "1"]])
+def test_save_and_html_keep_height_profiles_without_pressure(
+    write_raw_sonde, tmp_path, pressure_errors
+):
+    path = write_raw_sonde([{"V": v} for v in pressure_errors])
+    s = Sonde(path, interp="z", interp_zmin=90, interp_zmax=150, interp_dz=5)
+    before = s.df.copy()
+    s.save_df(tmp_path / "qc.csv")
+    saved = pd.read_csv(tmp_path / "qc.csv")
+    np.testing.assert_array_equal(saved["Height"], np.arange(100, 141, 5))
+    np.testing.assert_allclose(saved["Tmp"], 20)
+    np.testing.assert_allclose(saved["Hum"], 50)
+    assert saved["Prs"].isna().any()
+    if "0" in pressure_errors:
+        assert saved.loc[saved["Height"].between(110, 130), "Prs"].notna().all()
+    else:
+        assert saved["Prs"].isna().all()
+    assert "20.00" in s._repr_html_()
+    pd.testing.assert_frame_equal(s.df, before)
